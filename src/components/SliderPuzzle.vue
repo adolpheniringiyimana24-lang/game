@@ -6,7 +6,7 @@
     <!-- Timer -->
     <p>Elapsed Time: {{ elapsedTime }}</p>
     <!-- Winning message -->
-    <h1 v-if="true">You Have Won!!</h1>
+    <h1 v-if="isWinning">You Have Won!!</h1>
     <!-- Shuffled puzzle -->
     <div class="row">
       <!-- Idividual image slice -->
@@ -16,7 +16,7 @@
         :key="s"
         @click="swap(index)"
       >
-        <img :src="require(`../assets/${puzzleId}/${s}`)" />
+        <img :src="getImageUrl(s)" />
       </div>
     </div>
   </div>
@@ -26,19 +26,7 @@
 // import moment library
 import moment from "moment";
 
-// correct order of array of puzzle images
-// to be compared with user's ordered array of puzzle images
-const correctPuzzleArray = [
-  "image_part_001.jpg",
-  "image_part_002.jpg",
-  "image_part_003.jpg",
-  "image_part_004.jpg",
-  "image_part_005.jpg",
-  "image_part_006.jpg",
-  "image_part_007.jpg",
-  "image_part_008.jpg",
-  "image_part_009.jpg",
-];
+// We'll build the correct order dynamically from the asset folders
 
 export default {
   name: "SliderPuzzle",
@@ -51,13 +39,11 @@ export default {
   },
   data() {
     return {
-      // reative properties
-      correctPuzzleArray,
-      // shuffled array is a copy of the correct array
-      shuffledPuzzleArray: [...correctPuzzleArray].sort(
-        // randon sort
-        () => Math.random() - 0.5
-      ),
+      // reactive properties (filled in mounted)
+      correctPuzzleArray: [],
+      // shuffled array will be generated after loading files
+      shuffledPuzzleArray: [],
+      assetContext: null,
       // store images selected by user
       // must be a max of two
       indexesToSwap: [],
@@ -66,12 +52,15 @@ export default {
       currentDateTime: new Date(),
     };
   },
+  mounted() {
+    this.loadPuzzleFiles();
+  },
   computed: {
     isWinning() {
       // compares correct array to shuffled array
-      for (let i = 0; i < correctPuzzleArray.length; i++) {
+      for (let i = 0; i < this.correctPuzzleArray.length; i++) {
         // if order does NOT match
-        if (correctPuzzleArray[i] !== this.shuffledPuzzleArray[i]) {
+        if (this.correctPuzzleArray[i] !== this.shuffledPuzzleArray[i]) {
           // games continues
           return false;
         }
@@ -92,13 +81,39 @@ export default {
     },
   },
   methods: {
+    loadPuzzleFiles() {
+      // require contexts for each puzzle folder (webpack)
+      const contexts = {
+        "cut-easy": require.context("../assets/cut-easy", false, /\.(jpe?g|png)$/),
+        "cut-medium": require.context("../assets/cut-medium", false, /\.(jpe?g|png)$/),
+        "cut-hard": require.context("../assets/cut-hard", false, /\.(jpe?g|png)$/),
+      };
+      const ctx = contexts[this.puzzleId] || contexts["cut-easy"];
+      this.assetContext = ctx;
+      const files = ctx.keys().map((k) => k.replace("./", ""));
+      // sort by the first number found in filename (handles names like "image_part_002 (2).jpg")
+      const sorted = files.slice().sort((a, b) => {
+        const na = (a.match(/(\d+)/) || [0, 0])[1];
+        const nb = (b.match(/(\d+)/) || [0, 0])[1];
+        return Number(na) - Number(nb);
+      });
+      this.correctPuzzleArray = sorted;
+      this.shuffledPuzzleArray = [...sorted].sort(() => Math.random() - 0.5);
+    },
+    getImageUrl(file) {
+      if (this.assetContext) return this.assetContext(`./${file}`);
+      return require(`../assets/${this.puzzleId}/${file}`);
+    },
     // method to enable user to swap thwo images that have been added to indexesToSwap array
     swap(index) {
       // check if timer is running
-      if (!this.timer) {
+      if (!this.timer) return;
+      // toggle selection: deselect if clicked again
+      const existing = this.indexesToSwap.indexOf(index);
+      if (existing !== -1) {
+        this.indexesToSwap.splice(existing, 1);
         return;
       }
-      // only push to indexesToSwap if less than 2 items in array
       if (this.indexesToSwap.length < 2) {
         this.indexesToSwap.push(index);
       }
@@ -113,6 +128,11 @@ export default {
         ];
         // empty indexesToSwap array so more items can be swapped
         this.indexesToSwap = [];
+        // immediately check for win and stop timer
+        if (this.isWinning) {
+          this.recordSpeedRecords();
+          this.stop();
+        }
       }
     },
     // method to start the tiimer once the start button is clicked
@@ -120,10 +140,8 @@ export default {
     start() {
       // reset timer
       this.resetTime();
-      //re-shuffle
-      this.shuffledPuzzleArray = [...correctPuzzleArray].sort(
-        () => Math.random() - 0.5
-      );
+      // (re)load files for the current puzzle and shuffle
+      this.loadPuzzleFiles();
       // empty indexesToSwap array
       // allowing user to reselect items to be swapped
       this.indexesToSwap = [];
@@ -138,10 +156,14 @@ export default {
         }
       }, 1000);
     },
+    
     // rest timer once game has finished
     stop() {
       this.resetTime();
-      clearInterval(this.timer);
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
     },
     // method to reset timer - on click
     resetTime() {
@@ -166,6 +188,11 @@ export default {
       localStorage.setItem("records", stringifiedRecords);
     },
   },
+  watch: {
+    puzzleId() {
+      this.loadPuzzleFiles();
+    },
+  },
 };
 </script>
 
@@ -179,11 +206,16 @@ export default {
 }
 .column {
   flex-grow: 1;
-  width: 33%;
+  box-sizing: border-box;
+  padding: 0;
+  width: 33.3333%;
 }
 .column img {
-  max-width: 100%;
-  height: 100%;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
 }
 @media (max-width: 768px) {
   .row[data-v-4a1f852f] {
@@ -193,6 +225,9 @@ export default {
     flex-wrap: wrap;
     margin: auto;
     margin-bottom: 60px;
+  }
+  .column {
+    width: 50%;
   }
 }
 </style>
