@@ -1,6 +1,6 @@
 <template>
   <div id="app">
-    <h1>PIOLETTE'S PAZZLE GAME </h1>
+    <h1>adolphe</h1>
     <PuzzlePage @puzzle-changed="($event) => (selectedPuzzleID = $event)" />
     <RecordsPage />
     <SliderPuzzle :puzzleId="selectedPuzzleID"/>
